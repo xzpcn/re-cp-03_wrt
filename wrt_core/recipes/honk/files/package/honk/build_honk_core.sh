@@ -128,12 +128,18 @@ else
     [ "$docker_ok" = 1 ] || echo "build_honk_core: note: docker unavailable, so ci/build-musl.sh cannot run here"
 
     target_key="$(printf '%s' "$rust_target" | tr 'a-z-' 'A-Z_')"
-    export "CC_$rust_target=zig cc -target $zig_target"
-    export "CXX_$rust_target=zig c++ -target $zig_target"
-    export "AR_$rust_target=zig ar"
-    export "CARGO_TARGET_${target_key}_LINKER=zig cc -target $zig_target"
-    # Upstream musl release flags, with zig standing in for Alpine's gcc.
-    export "CARGO_TARGET_${target_key}_RUSTFLAGS=-C target-feature=+crt-static -C link-self-contained=no"
+
+    # Per-target CC/CXX/AR/LINKER/RUSTFLAGS have dashes in their names, which
+    # `export` cannot set (bash requires a valid identifier).  Pass them to
+    # cargo through `env` instead, one `name=value` argument per entry.
+    cargo_env=(
+        "CC_${rust_target}=zig cc -target ${zig_target}"
+        "CXX_${rust_target}=zig c++ -target ${zig_target}"
+        "AR_${rust_target}=zig ar"
+        "CARGO_TARGET_${target_key}_LINKER=zig cc -target ${zig_target}"
+        # Upstream musl release flags, with zig standing in for Alpine's gcc.
+        "CARGO_TARGET_${target_key}_RUSTFLAGS=-C target-feature=+crt-static -C link-self-contained=no"
+    )
     # boring-sys runs bindgen: give it the target headers, not the host's.
     BINDGEN_EXTRA_CLANG_ARGS="$(
         zig cc -target "$zig_target" -E -x c /dev/null -v 2>&1 |
@@ -147,11 +153,12 @@ else
 
     (
         cd "$src_dir"
-        cargo "+$STABLE_CHANNEL" build --release \
-            -p honk-core \
-            --no-default-features \
-            --features "$FEATURES" \
-            --target "$rust_target"
+        env "${cargo_env[@]}" \
+            cargo "+$STABLE_CHANNEL" build --release \
+                -p honk-core \
+                --no-default-features \
+                --features "$FEATURES" \
+                --target "$rust_target"
     )
 fi
 
