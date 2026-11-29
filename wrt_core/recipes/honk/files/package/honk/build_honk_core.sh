@@ -132,9 +132,45 @@ else
     # Per-target CC/CXX/AR/LINKER/RUSTFLAGS have dashes in their names, which
     # `export` cannot set (bash requires a valid identifier).  Pass them to
     # cargo through `env` instead, one `name=value` argument per entry.
+    # zig cannot parse cc-rs's `--target=aarch64-unknown-linux-musl` (the
+    # `unknown` vendor is rejected as "UnknownOperatingSystem").  Wrap zig so
+    # that flag is rewritten to zig's own `-target aarch64-linux-musl`.
+    zig_wrap_dir="$(mktemp -d)"
+    cat > "$zig_wrap_dir/zig-cc" <<'EOF'
+#!/bin/sh
+mode=cc
+case "${0##*/}" in zig-cxx|zig-c++) mode=c++ ;; esac
+args=""
+i=1
+while [ "$i" -le "$#" ]; do
+    eval "a=\${$i}"
+    case "$a" in
+        --target=*)
+            t="${a#--target=}"
+            t="$(printf '%s' "$t" | sed 's/-unknown-/-/g')"
+            args="$args -target $t"
+            ;;
+        --target)
+            i=$((i + 1))
+            eval "t=\${$i}"
+            t="$(printf '%s' "$t" | sed 's/-unknown-/-/g')"
+            args="$args -target $t"
+            ;;
+        *)
+            args="$args $a"
+            ;;
+    esac
+    i=$((i + 1))
+done
+# shellcheck disable=SC2086
+exec zig "$mode" $args
+EOF
+    chmod +x "$zig_wrap_dir/zig-cc"
+    ln -s zig-cc "$zig_wrap_dir/zig-cxx"
+
     cargo_env=(
-        "CC_${rust_target}=zig cc -target ${zig_target}"
-        "CXX_${rust_target}=zig c++ -target ${zig_target}"
+        "CC_${rust_target}=${zig_wrap_dir}/zig-cc"
+        "CXX_${rust_target}=${zig_wrap_dir}/zig-cxx"
         "AR_${rust_target}=zig ar"
         "CARGO_TARGET_${target_key}_LINKER=zig cc -target ${zig_target}"
         # Upstream musl release flags, with zig standing in for Alpine's gcc.
