@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Compile honk-core the way upstream releases are compiled.
+#
+#   ./build_honk_core.sh [--if-needed] <ARCH|rust-target> <output-file> <source-dir>
+#
+# <ARCH> is OpenWrt's $(ARCH) (aarch64 / x86_64); the source dir is the unpacked
+# PKG_BUILD_DIR, so OpenWrt owns the download and we only compile.
+#
+# Two build paths, both driven by upstream's own definitions:
+#
+#   native  host arch == target arch and docker works
+#           -> runs upstream ci/build-musl.sh (Alpine 3.24 builder, native musl),
+#              i.e. byte-for-byte the release recipe.
+#   cross   anything else
+#           -> the rustc pinned by rust-toolchain.toml, with upstream's exact
+#              RUSTFLAGS/feature set; zig supplies the musl libc+linker that
+#              Alpine would otherwise provide.
+#
+# In both paths the feature set and the eBPF step come from upstream CI:
+#   .github/workflows/release.yml: full variant = ebpf,rprx,clash-api,native-ui,jemalloc
+#   eBPF object: crates/honk-ebpf, nightly from crates/honk-ebpf/rust-toolchain.toml
+set -euo pipefail
+
+die() { echo "build_honk_core: $*" >&2; exit 1; }
+
+if_needed=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --if-needed) if_needed=1; shift ;;
+        *) break ;;
+    esac
+done
+
+target_in="${1:?usage: $0 [--if-needed] <arch> <output-file> <source-dir>}"
+out_file="${2:?output file required}"
+src_dir="${3:?source dir required}"
+
+[ -d "$src_dir" ] || die "source dir not found: $src_dir"
+src_dir="$(cd "$src_dir" && pwd)"
+
+case "$target_in" in
+    x86_64|x86_64-unknown-linux-musl)
+        rust_target=x86_64-unknown-linux-musl
+        zig_target=x86_64-linux-musl
+        target_host=x86_64
+        ;;
+    aarch64|aarch64_generic|aarch64-unknown-linux-musl)
+        rust_target=aarch64-unknown-linux-musl
+        zig_target=aarch64-linux-musl
+        target_host=aarch64
+        ;;
+    *)
+        die "unsupported arch: $target_in"
+        ;;
+esac
+
+if [ "$if_needed" = 1 ] && [ -x "$out_file" ] && [ -f "$out_file.stamp" ] \
+   && [ "$(cat "$out_file.stamp")" = "$rust_target" ]; then
+    echo "build_honk_core: up to date ($rust_target)"
+    exit 0
+fi
+rm -f "$out_file" "$out_file.stamp"
+
+# cargo/rustup usually live outside the OpenWrt build PATH.
+if [ -f "${HOME:-}/.cargo/env" ]; then
+    # shellcheck disable=SC1090
+    . "${HOME:-}/.cargo/env"
+fi
+export PATH="${HOME:-}/.cargo/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+
+for tool in cargo rustup zig readelf; do
+    command -v "$tool" >/dev/null 2>&1 || die "required tool not found in PATH: $tool"
+done
+
+# ---- upstream definitions (never hardcoded here) -------------------------
+read_channel() {
+    [ -f "$1" ] || die "missing toolchain file: $1"
+    sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n 1
+}
+STABLE_CHANNEL="$(read_channel "$src_dir/rust-toolchain.toml")"
+EBPF_CHANNEL="$(read_channel "$src_dir/crates/honk-ebpf/rust-toolchain.toml")"
+[ -n "$STABLE_CHANNEL" ] || die "cannot read the channel from crates/honk-core's rust-toolchain.toml"
+[ -n "$EBPF_CHANNEL" ] || die "cannot read the channel from crates/honk-ebpf/rust-toolchain.toml"
+
+# release.yml: full variant
+FEATURES="ebpf,rprx,clash-api,native-ui,jemalloc"
+
+# native-ui embeds the official doona / doona-lite dashboard.
+[ -n "${HONK_DOONA_DIR:-}" ] || die "HONK_DOONA_DIR is not set (run prepare_honk.sh first)"
+[ -f "$HONK_DOONA_DIR/index.html" ] || die "doona assets missing: $HONK_DOONA_DIR/index.html"
+[ -f "$HONK_DOONA_DIR-lite/index.html" ] || die "doona-lite assets missing: $HONK_DOONA_DIR-lite/index.html"
+
+echo "build_honk_core: rustc $STABLE_CHANNEL, eBPF $EBPF_CHANNEL, features $FEATURES"
+echo "build_honk_core: target $rust_target (zig $zig_target)"
+
+rustup toolchain install "$STABLE_CHANNEL" --profile minimal >/dev/null
+rustup target add --toolchain "$STABLE_CHANNEL" "$rust_target" >/dev/null
+rustup toolchain install "$EBPF_CHANNEL" --component rust-src,llvm-tools >/dev/null
+
+# ---- 1) eBPF object: identical to the upstream "Build and verify eBPF object" step
+(
+    cd "$src_dir/crates/honk-ebpf"
+    cargo "+$EBPF_CHANNEL" build --release -Zbuild-std=core --target bpfel-unknown-none
+)
+ebpf_obj="$src_dir/crates/honk-ebpf/target/bpfel-unknown-none/release/honk-ebpf"
+[ -f "$ebpf_obj" ] || die "eBPF object missing: $ebpf_obj"
+readelf -S "$ebpf_obj" | grep -q '\.BTF' || die "$ebpf_obj has no .BTF section"
+# build.rs requires the exact compiler channel without a trailing newline.
+printf '%s' "$EBPF_CHANNEL" > "$ebpf_obj.toolchain"
+
+# ---- 2) honk-core ---------------------------------------------------------
+host_arch="$(uname -m)"
+docker_ok=0
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    docker_ok=1
+fi
+
+if [ "$host_arch" = "$target_host" ] && [ "$docker_ok" = 1 ]; then
+    echo "build_honk_core: native path -> ci/build-musl.sh (Alpine 3.24, upstream recipe)"
+    (
+        cd "$src_dir"
+        HONK_DOONA_DIR="$HONK_DOONA_DIR" \
+            ci/build-musl.sh honk-core --no-default-features --features "$FEATURES"
+    )
+else
+    echo "build_honk_core: cross path (host $host_arch -> $rust_target)"
+    echo "build_honk_core: same rustc/flags/features as upstream; zig supplies musl libc + linker"
+    [ "$docker_ok" = 1 ] || echo "build_honk_core: note: docker unavailable, so ci/build-musl.sh cannot run here"
+
+    target_key="$(printf '%s' "$rust_target" | tr 'a-z-' 'A-Z_')"
+    export "CC_$rust_target=zig cc -target $zig_target"
+    export "CXX_$rust_target=zig c++ -target $zig_target"
+    export "AR_$rust_target=zig ar"
+    export "CARGO_TARGET_${target_key}_LINKER=zig cc -target $zig_target"
+    # Upstream musl release flags, with zig standing in for Alpine's gcc.
+    export "CARGO_TARGET_${target_key}_RUSTFLAGS=-C target-feature=+crt-static -C link-self-contained=no"
+    # boring-sys runs bindgen: give it the target headers, not the host's.
+    BINDGEN_EXTRA_CLANG_ARGS="$(
+        zig cc -target "$zig_target" -E -x c /dev/null -v 2>&1 |
+            tr ' ' '\n' |
+            awk '/^-triple$/ { getline; printf "--target=%s ", $0 }
+                 /^-isystem$/ { getline; printf "-isystem %s ", $0 }
+                 /^-D$/ { getline; if ($0 != "_DEBUG") printf "-D%s ", $0 }'
+    )"
+    export BINDGEN_EXTRA_CLANG_ARGS
+    unset GITHUB_REF
+
+    (
+        cd "$src_dir"
+        cargo "+$STABLE_CHANNEL" build --release \
+            -p honk-core \
+            --no-default-features \
+            --features "$FEATURES" \
+            --target "$rust_target"
+    )
+fi
+
+built="$src_dir/target/$rust_target/release/honk-core"
+[ -f "$built" ] || die "expected binary missing: $built"
+
+desc=$(file -b "$built")
+case "$desc" in
+    ELF*) ;;
+    *) die "output is not an ELF binary: $desc" ;;
+esac
+# Same static-link acceptance test upstream CI applies to musl builds.
+if readelf -l "$built" | grep -q INTERP; then
+    die "$built is dynamically linked (PT_INTERP present)"
+fi
+if readelf -d "$built" 2>/dev/null | grep -q NEEDED; then
+    die "$built has shared library dependencies (DT_NEEDED present)"
+fi
+
+mkdir -p "$(dirname "$out_file")"
+cp -f "$built" "$out_file"
+chmod +x "$out_file"
+printf '%s\n' "$rust_target" > "$out_file.stamp"
+echo "build_honk_core: built $out_file ($desc)"

@@ -1,0 +1,53 @@
+{
+  "$schema": "../recipe.schema.json",
+  "name": "honk",
+  "description": "以官方 daeuniverse/honk 为唯一标准编译 honk-core（eBPF 透明代理核心），不含任何第三方 honk 改版或插件",
+  "enabled": true,
+  "phase": "pre_defconfig",
+  "depends": [],
+  "conflicts": [],
+  "tags": [
+    "proxy",
+    "honk",
+    "ebpf"
+  ],
+  "when": {
+    "targets": [],
+    "repo": [],
+    "branch": [],
+    "tags": []
+  },
+  "actions": {
+    "addFeeds": [],
+    "removeFeeds": [],
+    "importPackages": [],
+    "removePackageDirs": [],
+    "patches": [],
+    "files": [
+      {
+        "source": "files/package/honk/Makefile",
+        "target": "package/honk/Makefile",
+        "mode": "0644"
+      },
+      {
+        "source": "files/package/honk/build_honk_core.sh",
+        "target": "package/honk/build_honk_core.sh",
+        "mode": "0755"
+      },
+      {
+        "source": "files/package/honk/files/honk.init",
+        "target": "package/honk/files/honk.init",
+        "mode": "0644"
+      },
+      {
+        "source": "files/package/honk/files/honk.config",
+        "target": "package/honk/files/honk.config",
+        "mode": "0644"
+      }
+    ],
+    "configs": [
+      "configs/honk.config"
+    ],
+    "script": "prepare_honk.sh"
+  }
+}

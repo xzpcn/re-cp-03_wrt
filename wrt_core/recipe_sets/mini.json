@@ -31,8 +31,7 @@
     "use_apk",
     "vm_images",
     "portweaver_lite",
-    "openssh_sftp_server",
-    "luci_app_honk"
+    "openssh_sftp_server"
   ],
   "disable_recipes": [
     "default_theme_argon"
