@@ -136,34 +136,24 @@ else
     # `unknown` vendor is rejected as "UnknownOperatingSystem").  Wrap zig so
     # that flag is rewritten to zig's own `-target aarch64-linux-musl`.
     zig_wrap_dir="$(mktemp -d)"
+    export ZIG_TARGET="$zig_target"
     cat > "$zig_wrap_dir/zig-cc" <<'EOF'
 #!/bin/sh
 mode=cc
 case "${0##*/}" in zig-cxx|zig-c++) mode=c++ ;; esac
-args=""
+out=""
 i=1
 while [ "$i" -le "$#" ]; do
     eval "a=\${$i}"
     case "$a" in
-        --target=*)
-            t="${a#--target=}"
-            t="$(printf '%s' "$t" | sed 's/-unknown-/-/g')"
-            args="$args -target $t"
-            ;;
-        --target)
-            i=$((i + 1))
-            eval "t=\${$i}"
-            t="$(printf '%s' "$t" | sed 's/-unknown-/-/g')"
-            args="$args -target $t"
-            ;;
-        *)
-            args="$args $a"
-            ;;
+        --target=*) ;;
+        --target) i=$((i + 1)) ;;
+        *) out="$out $a" ;;
     esac
     i=$((i + 1))
 done
 # shellcheck disable=SC2086
-exec zig "$mode" $args
+exec zig "$mode" -target "$ZIG_TARGET" $out
 EOF
     chmod +x "$zig_wrap_dir/zig-cc"
     ln -s zig-cc "$zig_wrap_dir/zig-cxx"
@@ -172,7 +162,6 @@ EOF
         "CC_${rust_target}=${zig_wrap_dir}/zig-cc"
         "CXX_${rust_target}=${zig_wrap_dir}/zig-cxx"
         "AR_${rust_target}=zig ar"
-        "CARGO_TARGET_${target_key}_LINKER=zig cc -target ${zig_target}"
         # Upstream musl release flags, with zig standing in for Alpine's gcc.
         "CARGO_TARGET_${target_key}_RUSTFLAGS=-C target-feature=+crt-static -C link-self-contained=no"
     )
