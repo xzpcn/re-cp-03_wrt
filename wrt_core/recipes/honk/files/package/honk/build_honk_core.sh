@@ -163,10 +163,13 @@ EOF
     # cross-compiling, so cmake configure dies with
     # "Failed to determine the source files for the regular expression backend".
     # Route cmake through a wrapper that pre-defines the probe results.
-    real_cmake="${CMAKE:-$(command -v cmake)}"
-    cat > "$zig_wrap_dir/cmake" <<EOF
+    export REAL_CMAKE="${CMAKE:-$(command -v cmake)}"
+    cat > "$zig_wrap_dir/cmake" <<'EOF'
 #!/bin/sh
-exec "$real_cmake" -DHAVE_STD_REGEX=1 -DRUN_HAVE_STD_REGEX=0 -DBENCHMARK_ENABLE_TESTING=OFF "\$@"
+exec "$REAL_CMAKE" \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+    -DHAVE_STD_REGEX=1 -DRUN_HAVE_STD_REGEX=0 \
+    -DBENCHMARK_ENABLE_TESTING=OFF "$@"
 EOF
     chmod +x "$zig_wrap_dir/cmake"
 
