@@ -192,6 +192,11 @@ EOF
     export BINDGEN_EXTRA_CLANG_ARGS
     unset GITHUB_REF
 
+    # Keep cargo output both on the console and in a file so a failure is
+    # always visible in the CI log even when the output gets interleaved away.
+    honk_build_log="$src_dir/target/honk-cargo-build.log"
+    mkdir -p "$(dirname "$honk_build_log")"
+    set +e
     (
         cd "$src_dir"
         env "${cargo_env[@]}" \
@@ -200,7 +205,15 @@ EOF
                 --no-default-features \
                 --features "$FEATURES" \
                 --target "$rust_target"
-    )
+    ) 2>&1 | tee "$honk_build_log"
+    honk_rc="${PIPESTATUS[0]}"
+    set -e
+    if [ "$honk_rc" -ne 0 ]; then
+        echo "build_honk_core: cargo build FAILED (rc=$honk_rc)" >&2
+        echo "build_honk_core: last 120 lines of $honk_build_log:" >&2
+        tail -n 120 "$honk_build_log" >&2
+        exit 1
+    fi
 fi
 
 built="$src_dir/target/$rust_target/release/honk-core"
