@@ -67,6 +67,7 @@ endef
 # script only compiles it, so DL_DIR caching keeps working.
 define Build/Compile
 	CMAKE="$(HONK_TOOLCHAIN_BIN)/cmake" \
+	HONK_TOOLCHAIN_BIN="$(HONK_TOOLCHAIN_BIN)" \
 	HONK_DOONA_DIR="$(HONK_DOONA_DIR)" \
 	PATH="$(HONK_TOOLCHAIN_BIN):$(PATH)" \
 		"$(CURDIR)/build_honk_core.sh" --if-needed "$(ARCH)" \
