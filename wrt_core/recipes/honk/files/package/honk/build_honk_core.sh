@@ -164,15 +164,54 @@ EOF
     # "Failed to determine the source files for the regular expression backend".
     # Route cmake through a wrapper that pre-defines the probe results.
     export REAL_CMAKE="${CMAKE:-$(command -v cmake)}"
+    export FORCE_CMAKE="$zig_wrap_dir/force.cmake"
+    # Runs after every project() (including boringssl and its bundled
+    # benchmark), so BUILD_TESTING cannot be re-enabled later on.
+    cat > "$FORCE_CMAKE" <<'EOF'
+set(BUILD_TESTING OFF CACHE BOOL "forced by openwrt honk build" FORCE)
+set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "forced" FORCE)
+set(HAVE_STD_REGEX 1 CACHE INTERNAL "forced" FORCE)
+set(HAVE_STD_REGEX_RUN 1 CACHE INTERNAL "forced" FORCE)
+EOF
     cat > "$zig_wrap_dir/cmake" <<'EOF'
 #!/bin/sh
 exec "$REAL_CMAKE" \
+    -DCMAKE_PROJECT_INCLUDE="$FORCE_CMAKE" \
     -DBUILD_TESTING=OFF \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DHAVE_STD_REGEX=1 -DRUN_HAVE_STD_REGEX=0 \
+    -DCMAKE_CROSSCOMPILING_EMULATOR=/bin/true \
+    -DHAVE_STD_REGEX=1 -DHAVE_STD_REGEX_RUN=1 \
+    -DRUN_HAVE_STD_REGEX=0 \
     -DBENCHMARK_ENABLE_TESTING=OFF "$@"
 EOF
     chmod +x "$zig_wrap_dir/cmake"
+    echo "build_honk_core: cmake wrapper = PROJECT_INCLUDE(force BUILD_TESTING=OFF), STATIC_LIBRARY, EMULATOR=/bin/true"
+
+    # boring-sys copies deps/boringssl into OUT_DIR and configures it with
+    # cmake.  boringssl's test/benchmark targets are gated by BUILD_TESTING,
+    # and the benchmark regex probe uses try_run (compile *and execute*),
+    # which cannot work when cross-compiling:
+    #   CMake Error at third_party/benchmark/CMakeLists.txt:325
+    # Disable BUILD_TESTING in the vendored source itself; libssl/libcrypto
+    # are unaffected because no test target is part of them.
+    cargo "+$STABLE_CHANNEL" fetch --target "$rust_target" >/dev/null 2>&1 || true
+    bssl_patched=0
+    bssl_seen=0
+    for co in "$HOME"/.cargo/git/checkouts/boring-sys-*/*; do
+        [ -d "$co" ] || continue
+        bssl="$co/deps/boringssl"
+        if [ ! -f "$bssl/CMakeLists.txt" ]; then
+            git -C "$co" submodule update --init --recursive deps/boringssl >/dev/null 2>&1 || true
+        fi
+        [ -f "$bssl/CMakeLists.txt" ] || continue
+        bssl_seen=$((bssl_seen + 1))
+        if ! grep -q "openwrt-honk: BUILD_TESTING" "$bssl/CMakeLists.txt"; then
+            sed -i "1i # openwrt-honk: BUILD_TESTING dropped (cross build cannot run try_run probes)" "$bssl/CMakeLists.txt"
+            sed -i "1i set(BUILD_TESTING OFF CACHE BOOL \"forced by openwrt honk\" FORCE)" "$bssl/CMakeLists.txt"
+            bssl_patched=$((bssl_patched + 1))
+        fi
+    done
+    echo "build_honk_core: boringssl sources seen=$bssl_seen, BUILD_TESTING disabled in $bssl_patched"
 
     cargo_env=(
         "CC_${rust_target}=${zig_wrap_dir}/zig-cc"
