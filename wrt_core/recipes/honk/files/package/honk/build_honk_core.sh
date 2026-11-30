@@ -158,10 +158,23 @@ EOF
     chmod +x "$zig_wrap_dir/zig-cc"
     ln -s zig-cc "$zig_wrap_dir/zig-cxx"
 
+    # The boringssl pinned by boring-sys adds benchmark without pre-setting
+    # HAVE_STD_REGEX, and benchmark's regex probe cannot run while
+    # cross-compiling, so cmake configure dies with
+    # "Failed to determine the source files for the regular expression backend".
+    # Route cmake through a wrapper that pre-defines the probe results.
+    real_cmake="${CMAKE:-$(command -v cmake)}"
+    cat > "$zig_wrap_dir/cmake" <<EOF
+#!/bin/sh
+exec "$real_cmake" -DHAVE_STD_REGEX=1 -DRUN_HAVE_STD_REGEX=0 -DBENCHMARK_ENABLE_TESTING=OFF "\$@"
+EOF
+    chmod +x "$zig_wrap_dir/cmake"
+
     cargo_env=(
         "CC_${rust_target}=${zig_wrap_dir}/zig-cc"
         "CXX_${rust_target}=${zig_wrap_dir}/zig-cxx"
         "AR_${rust_target}=zig ar"
+        "CMAKE_${rust_target}=${zig_wrap_dir}/cmake"
         # Upstream musl release flags, with zig standing in for Alpine's gcc.
         "CARGO_TARGET_${target_key}_RUSTFLAGS=-C target-feature=+crt-static -C link-self-contained=no"
     )
