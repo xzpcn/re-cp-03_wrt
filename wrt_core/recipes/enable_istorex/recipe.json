@@ -25,7 +25,13 @@
     "importPackages": [],
     "removePackageDirs": [],
     "patches": [],
-    "files": [],
+    "files": [
+      {
+        "source": "files/93-quickstart-autostart.sh",
+        "target": "package/base-files/files/etc/uci-defaults/93-quickstart-autostart",
+        "mode": "0755"
+      }
+    ],
     "configs": [
       "configs/enable_istorex.config"
     ],
