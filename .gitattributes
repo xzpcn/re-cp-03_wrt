@@ -1,0 +1,10 @@
+# Executed or consumed by the Linux build (bash, OpenWrt make, procd, kernel
+# .config). A CRLF checkout turns `set -o pipefail` into an invalid option,
+# appends \r to copied config values and breaks the init script's shebang.
+*.sh                            text eol=lf
+wrt_core/recipes/**/Makefile    text eol=lf
+wrt_core/recipes/**/*.config    text eol=lf
+wrt_core/recipes/**/*.init      text eol=lf
+wrt_core/recipes/**/*.dae       text eol=lf
+wrt_core/recipes/**/*.uci-defaults text eol=lf
+wrt_core/recipes/**/recipe.json text eol=lf
