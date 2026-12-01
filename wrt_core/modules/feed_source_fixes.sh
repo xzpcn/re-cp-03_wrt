@@ -195,17 +195,17 @@ update_mosdns_deconfig() {
 
 
 fix_quickstart() {
-    local file_path="$(get_custom_feed_worktree_dir)/luci-app-quickstart/luasrc/controller/istore_backend.lua"
     local makefile_path="$(get_custom_feed_worktree_dir)/quickstart/Makefile"
-    local url="https://gist.githubusercontent.com/puteulanus/1c180fae6bccd25e57eb6d30b7aa28aa/raw/istore_backend.lua"
-    if [ -f "$file_path" ]; then
-        echo "正在修复 quickstart..."
-        if ! curl_retry -fsSL -o "$file_path" "$url"; then
-            echo "错误：从 $url 下载 istore_backend.lua 失败" >&2
-            exit 1
-        fi
-    fi
+
+    # 不再用旧 gist 覆盖 luci-app-quickstart/luasrc/controller/istore_backend.lua。
+    # quickstart 0.18.0 起 istore 后端只监听 unix socket
+    # /var/run/quickstart/http.sock（init 传入 --http-unix），上游控制器已同步为
+    # 该 socket；旧 gist 版本连接 TCP 127.0.0.1:3038，在 0.18.0 上必然连接失败，
+    # 导致 QuickStart 及“网口配置”（NetworkPort）页面后端全部 500。
+    #
+    # 仅保留依赖裁剪：镜像不需要这几件磁盘工具，去掉以控制体积。
     if [ -f "$makefile_path" ]; then
+        echo "正在修复 quickstart..."
         sed -i \
             -e '/^[[:space:]]*DEPENDS:=/,/^[[:space:]]*URL:=/ s/[[:space:]]*+smartmontools-drivedb//g' \
             -e '/^[[:space:]]*DEPENDS:=/,/^[[:space:]]*URL:=/ s/[[:space:]]*+smartmontools//g' \
