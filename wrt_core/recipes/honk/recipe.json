@@ -1,7 +1,7 @@
 {
   "$schema": "../recipe.schema.json",
   "name": "honk",
-  "description": "以官方 daeuniverse/honk 为唯一标准编译 honk-core（eBPF 透明代理核心），不含任何第三方 honk 改版或插件",
+  "description": "以官方 daeuniverse/honk 为唯一标准编译 honk-core（eBPF 透明代理核心），并采用官方 openwrt-packages 的 LuCI 集成（luci-app-honk + luci-lib-daeuniverse），不含任何第三方 honk 改版或插件",
   "enabled": true,
   "phase": "pre_defconfig",
   "depends": [],
@@ -20,7 +20,25 @@
   "actions": {
     "addFeeds": [],
     "removeFeeds": [],
-    "importPackages": [],
+    "importPackagesRegistry": {
+      "daeuniverse-openwrt-packages": {
+        "gitUrl": "https://github.com/daeuniverse/openwrt-packages.git",
+        "commit": "2feceaca37f9f54754a95a574a86220f508854ac",
+        "sparseRoot": null
+      }
+    },
+    "importPackages": [
+      {
+        "source": "daeuniverse-openwrt-packages",
+        "path": "luci-app-honk",
+        "packageName": "luci-app-honk"
+      },
+      {
+        "source": "daeuniverse-openwrt-packages",
+        "path": "luci-lib-daeuniverse",
+        "packageName": "luci-lib-daeuniverse"
+      }
+    ],
     "removePackageDirs": [],
     "patches": [],
     "files": [
@@ -43,6 +61,16 @@
         "source": "files/package/honk/files/honk.config",
         "target": "package/honk/files/honk.config",
         "mode": "0644"
+      },
+      {
+        "source": "files/package/honk/files/config.dae",
+        "target": "package/honk/files/config.dae",
+        "mode": "0644"
+      },
+      {
+        "source": "files/package/honk/files/honk.uci-defaults",
+        "target": "package/honk/files/honk.uci-defaults",
+        "mode": "0755"
       }
     ],
     "configs": [
