@@ -1,0 +1,56 @@
+{
+  "$schema": "../recipe.schema.json",
+  "name": "istore",
+  "description": "导入官方 iStore 软件中心（istoreos/istore 固定提交），含 taskd/xterm 依赖链",
+  "enabled": true,
+  "phase": "pre_defconfig",
+  "depends": [],
+  "conflicts": [],
+  "tags": [
+    "luci",
+    "istore",
+    "app-store"
+  ],
+  "when": {
+    "targets": [],
+    "repo": [],
+    "branch": [],
+    "tags": []
+  },
+  "actions": {
+    "addFeeds": [],
+    "removeFeeds": [],
+    "importPackagesRegistry": {
+      "istoreos-istore": {
+        "gitUrl": "https://github.com/istoreos/istore.git",
+        "commit": "a97ace34f2da358a015b094d326bba2697697f2e",
+        "sparseRoot": null
+      }
+    },
+    "importPackages": [
+      {
+        "source": "istoreos-istore",
+        "path": "luci/luci-app-store"
+      },
+      {
+        "source": "istoreos-istore",
+        "path": "luci/luci-lib-taskd"
+      },
+      {
+        "source": "istoreos-istore",
+        "path": "luci/luci-lib-xterm"
+      },
+      {
+        "source": "istoreos-istore",
+        "path": "luci/taskd"
+      }
+    ],
+    "removePackageDirs": [],
+    "patches": [],
+    "files": [],
+    "configs": [
+      "configs/istore.config"
+    ],
+    "script": null
+  }
+}

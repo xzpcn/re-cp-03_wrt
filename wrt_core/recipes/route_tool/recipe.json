@@ -1,0 +1,45 @@
+{
+  "$schema": "../recipe.schema.json",
+  "name": "route_tool",
+  "description": "导入 Route Tool 分区备份/写入 LuCI 应用（rothdren-lion/luci-app-route-tool 固定提交）",
+  "enabled": true,
+  "phase": "pre_defconfig",
+  "depends": [],
+  "conflicts": [],
+  "tags": [
+    "luci",
+    "tools",
+    "partition-backup"
+  ],
+  "when": {
+    "targets": [],
+    "repo": [],
+    "branch": [],
+    "tags": []
+  },
+  "actions": {
+    "addFeeds": [],
+    "removeFeeds": [],
+    "importPackagesRegistry": {
+      "luci-app-route-tool": {
+        "gitUrl": "https://github.com/rothdren-lion/luci-app-route-tool.git",
+        "commit": "49efc76f0548bc0752128e9eabd6e7a5ffe96944",
+        "sparseRoot": null
+      }
+    },
+    "importPackages": [
+      {
+        "source": "luci-app-route-tool",
+        "path": ".",
+        "packageName": "luci-app-route-tool"
+      }
+    ],
+    "removePackageDirs": [],
+    "patches": [],
+    "files": [],
+    "configs": [
+      "configs/route_tool.config"
+    ],
+    "script": null
+  }
+}
