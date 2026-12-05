@@ -51,7 +51,13 @@
         "fuzz": 0
       }
     ],
-    "files": [],
+    "files": [
+      {
+        "source": "files/etc/apk/config",
+        "target": "package/base-files/files/etc/apk/config",
+        "mode": "0644"
+      }
+    ],
     "configs": [
       "configs/use_apk.config"
     ],
